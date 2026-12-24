@@ -132,7 +132,36 @@ private fun ShareXApp() {
                     modifier = Modifier.padding(padding),
                     selectedCount = selectedUris.size,
                     onSend = { if (selectedUris.isEmpty()) picker.launch(arrayOf("*/*")) else startQrScan() },
-                    onReceive = { if (transferBusy) { notice = "یک عملیات انتقال در حال اجراست." } else { transferBusy = true; val ip = localIpv4Address(); notice = "حالت دریافت فعال شد. IP این گوشی: " + ip + "\nدرگاه: 8988\nمنتظر اتصال فرستنده هستیم..."; scope.launch { val result = withContext(Dispatchers.IO) { try { ServerSocket(8988).use { server -> server.soTimeout = 120000; server.accept().use { socket -> receiveFiles(context, socket) } }; "دریافت فایل‌ها با موفقیت انجام شد. مسیر: Android/data/com.sharex.transfer/files/ShareX" } catch (e: Exception) { "دریافت انجام نشد: " + (e.message ?: "خطای اتصال") } }; transferBusy = false; notice = result } } },
+                    onReceive = {
+                        if (transferBusy) {
+                            notice = "یک عملیات انتقال در حال اجراست."
+                        } else {
+                            val ip = localIpv4Address()
+                            if (ip == "IP پیدا نشد") {
+                                notice = "آدرس شبکه پیدا نشد. ابتدا به Wi-Fi یا هات‌اسپات متصل شو."
+                            } else {
+                                receiveQrText = "SHAREX|" + ip + "|8988"
+                                receiveDialog = true
+                                transferBusy = true
+                                scope.launch {
+                                    val result = withContext(Dispatchers.IO) {
+                                        try {
+                                            ServerSocket(8988).use { server ->
+                                                server.soTimeout = 120000
+                                                server.accept().use { socket -> receiveFiles(context, socket) }
+                                            }
+                                            "دریافت فایل‌ها با موفقیت انجام شد. مسیر: Android/data/com.sharex.transfer/files/ShareX"
+                                        } catch (e: Exception) {
+                                            "دریافت انجام نشد: " + (e.message ?: "خطای اتصال")
+                                        }
+                                    }
+                                    transferBusy = false
+                                    receiveDialog = false
+                                    notice = result
+                                }
+                            }
+                        }
+                    },
                     onScan = { startQrScan() },
                     onCategory = { mime -> picker.launch(arrayOf(mime)) },
                     onOpenFiles = { tab = 1 }
