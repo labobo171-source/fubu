@@ -69,7 +69,13 @@ private fun ShareXApp() {
                 0 -> HomeScreen(
                     modifier = Modifier.padding(padding),
                     selectedCount = selectedUris.size,
-                    onSend = { picker.launch(arrayOf("*/*")) },
+                    onSend = {
+                        if (selectedUris.isEmpty()) {
+                            picker.launch(arrayOf("*/*"))
+                        } else {
+                            notice = "فایل‌ها انتخاب شده‌اند، اما ارسال واقعی هنوز فعال نیست. ابتدا باید اتصال بین دو گوشی و موتور انتقال فایل تکمیل شود."
+                        }
+                    },
                     onReceive = { notice = "حالت دریافت انتخاب شد. موتور اتصال مستقیم و دریافت فایل هنوز در حال پیاده‌سازی است؛ در این نسخه دریافت واقعی انجام نمی‌شود." },
                     onScan = { notice = "اسکن QR در نسخه بعدی پس از اضافه شدن اتصال دستگاه‌ها فعال می‌شود." },
                     onCategory = { mime -> picker.launch(arrayOf(mime)) },
@@ -137,7 +143,7 @@ private fun HomeScreen(
                 Spacer(Modifier.height(18.dp))
                 Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                     Button(onClick = onSend, modifier = Modifier.weight(1f).height(52.dp), colors = ButtonDefaults.buttonColors(containerColor = Violet), shape = RoundedCornerShape(16.dp)) {
-                        Icon(Icons.Default.Send, null); Spacer(Modifier.width(7.dp)); Text("انتخاب برای ارسال")
+                        Icon(Icons.Default.Send, null); Spacer(Modifier.width(7.dp)); Text(if (selectedCount == 0) "انتخاب فایل" else "ارسال ($selectedCount)")
                     }
                     OutlinedButton(onClick = onReceive, modifier = Modifier.weight(1f).height(52.dp), border = androidx.compose.foundation.BorderStroke(1.dp, Cyan), shape = RoundedCornerShape(16.dp)) {
                         Icon(Icons.Default.CallReceived, null, tint = Cyan); Spacer(Modifier.width(7.dp)); Text("دریافت", color = Cyan)
