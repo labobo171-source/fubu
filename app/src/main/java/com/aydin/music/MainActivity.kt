@@ -197,7 +197,7 @@ private fun HomeScreen(
         Text("موسیقی خودت را زندگی کن", color = Color(0xFFB8D7F3), fontSize = 13.sp)
         Row(Modifier.fillMaxWidth().height(222.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.Center) {
             SpectrumSide(levels, Modifier.width(48.dp).height(174.dp), reverse = true)
-            CircularAlbumSeek(track?.artworkUri, progress, duration > 0, onSeek = { fraction ->
+            CircularAlbumSeek(track?.artworkUri, progress, position, duration, duration > 0, onSeek = { fraction ->
                 if (duration > 0) { val target = (duration * fraction).toLong(); player.seekTo(target); position = target }
             }, modifier = Modifier.size(224.dp))
             SpectrumSide(levels, Modifier.width(48.dp).height(174.dp), reverse = false)
@@ -266,7 +266,7 @@ private fun HomeScreen(
 }
 
 @Composable
-private fun CircularAlbumSeek(artworkUri: android.net.Uri?, progress: Float, enabled: Boolean, onSeek: (Float) -> Unit, modifier: Modifier = Modifier) {
+private fun CircularAlbumSeek(artworkUri: android.net.Uri?, progress: Float, position: Long, duration: Long, enabled: Boolean, onSeek: (Float) -> Unit, modifier: Modifier = Modifier) {
     Box(modifier.pointerInput(enabled) {
         fun seekAt(point: Offset) {
             val cx = size.width / 2f
@@ -298,6 +298,10 @@ private fun CircularAlbumSeek(artworkUri: android.net.Uri?, progress: Float, ena
                 AsyncImage(model = artworkUri, contentDescription = "کاور آهنگ", modifier = Modifier.fillMaxSize().clip(CircleShape), contentScale = ContentScale.Crop)
             } else {
                 Icon(Icons.Filled.MusicNote, contentDescription = null, tint = Color(0xFF75C9FF), modifier = Modifier.size(72.dp))
+            }
+            Box(Modifier.fillMaxSize(), contentAlignment = Alignment.BottomCenter) {
+                Text("${formatTime(position)} / ${formatTime(duration)}", color = Color.White, fontSize = 11.sp,
+                    fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(bottom = 22.dp))
             }
         }
     }
