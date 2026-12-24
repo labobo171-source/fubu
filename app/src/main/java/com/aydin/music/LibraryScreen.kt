@@ -58,7 +58,7 @@ fun LibraryScreen() {
                 TextButton(onClick = { sort = "date" }) { Text("تاریخ افزودن") }
             }
             val visibleTracks = tracks.filter { it.title.contains(search, true) || it.artist.contains(search, true) }
-            Text("\${visibleTracks.size} آهنگ", color = Color(0xFF9BB2C9), fontSize = 12.sp)
+            Text("${visibleTracks.size} آهنگ", color = Color(0xFF9BB2C9), fontSize = 12.sp)
             if (visibleTracks.isEmpty()) {
                 Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { Text("آهنگی پیدا نشد.", color = Color(0xFF9BB2C9)) }
             } else {
@@ -87,14 +87,14 @@ fun LibraryScreen() {
 private fun queryAydinTracks(context: android.content.Context, sort: String): List<AydinTrack> {
     val collection = MediaStore.Audio.Media.EXTERNAL_CONTENT_URI
     val order = when (sort) {
-        "artist" -> "\${MediaStore.Audio.Media.ARTIST} COLLATE NOCASE ASC"
-        "date" -> "\${MediaStore.Audio.Media.DATE_ADDED} DESC"
-        else -> "\${MediaStore.Audio.Media.TITLE} COLLATE NOCASE ASC"
+        "artist" -> "${MediaStore.Audio.Media.ARTIST} COLLATE NOCASE ASC"
+        "date" -> "${MediaStore.Audio.Media.DATE_ADDED} DESC"
+        else -> "${MediaStore.Audio.Media.TITLE} COLLATE NOCASE ASC"
     }
     val result = mutableListOf<AydinTrack>()
     val cursor: Cursor? = context.contentResolver.query(collection,
         arrayOf(MediaStore.Audio.Media._ID, MediaStore.Audio.Media.TITLE, MediaStore.Audio.Media.ARTIST),
-        "\${MediaStore.Audio.Media.IS_MUSIC} != 0", null, order)
+        "${MediaStore.Audio.Media.IS_MUSIC} != 0", null, order)
     cursor?.use {
         val idColumn = it.getColumnIndexOrThrow(MediaStore.Audio.Media._ID)
         val titleColumn = it.getColumnIndexOrThrow(MediaStore.Audio.Media.TITLE)
@@ -117,5 +117,5 @@ private fun shareAydinTrack(context: android.content.Context, track: AydinTrack)
         clipData = android.content.ClipData.newUri(context.contentResolver, track.title, track.uri)
         addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
     }
-    context.startActivity(Intent.createChooser(sendIntent, "اشتراک‌گذاری \${track.title}"))
+    context.startActivity(Intent.createChooser(sendIntent, "اشتراک‌گذاری ${track.title}"))
 }
