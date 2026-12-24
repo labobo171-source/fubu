@@ -277,6 +277,13 @@ private fun CircularAlbumSeek(artworkUri: android.net.Uri?, progress: Float, pos
         }
         detectTapGestures { seekAt(it) }
     }.pointerInput(enabled) {
+        fun seekAt(point: Offset) {
+            val cx = size.width / 2f
+            val cy = size.height / 2f
+            val angle = Math.toDegrees(atan2((point.y - cy).toDouble(), (point.x - cx).toDouble())).toFloat()
+            val fraction = ((angle + 90f + 360f) % 360f) / 360f
+            if (enabled) onSeek(fraction)
+        }
         detectDragGestures { change, _ -> change.consume(); seekAt(change.position) }
     }, contentAlignment = Alignment.Center) {
         Canvas(Modifier.fillMaxSize()) {
