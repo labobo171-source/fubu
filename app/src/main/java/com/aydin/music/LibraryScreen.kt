@@ -9,6 +9,7 @@ import android.provider.MediaStore
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -30,11 +31,11 @@ import androidx.core.content.ContextCompat
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
-private data class AydinTrack(val id: Long, val title: String, val artist: String, val uri: Uri)
+internal data class AydinTrack(val id: Long, val title: String, val artist: String, val uri: Uri)
 private val libraryPanel = Color(0xFF11243A)
 
 @Composable
-fun LibraryScreen() {
+fun LibraryScreen(onTrackSelected: (AydinTrack) -> Unit) {
     val context = LocalContext.current
     val permission = if (Build.VERSION.SDK_INT >= 33) Manifest.permission.READ_MEDIA_AUDIO else Manifest.permission.READ_EXTERNAL_STORAGE
     var granted by remember { mutableStateOf(ContextCompat.checkSelfPermission(context, permission) == PackageManager.PERMISSION_GRANTED) }
@@ -71,7 +72,7 @@ fun LibraryScreen() {
                             Box(Modifier.size(44.dp).background(Color(0xFF1B3B5B), RoundedCornerShape(10.dp)), contentAlignment = Alignment.Center) {
                                 Icon(Icons.Filled.MusicNote, contentDescription = null, tint = Color(0xFF83C9FF))
                             }
-                            Column(Modifier.weight(1f).padding(horizontal = 10.dp)) {
+                            Column(Modifier.weight(1f).padding(horizontal = 10.dp).clickable { onTrackSelected(track) }) {
                                 Text(track.title, color = Color.White, fontWeight = FontWeight.SemiBold, maxLines = 1)
                                 Text(track.artist, color = Color(0xFF9BB2C9), fontSize = 12.sp, maxLines = 1)
                             }
