@@ -2,6 +2,7 @@ package com.aydin.music
 
 import android.Manifest
 import android.content.ComponentName
+import android.content.Intent
 import android.content.pm.PackageManager
 import android.media.audiofx.Visualizer
 import android.os.Bundle
@@ -11,6 +12,8 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
+import androidx.compose.foundation.gestures.detectDragGestures
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
@@ -19,8 +22,14 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -30,10 +39,15 @@ import androidx.media3.common.MediaMetadata
 import androidx.media3.common.Player
 import androidx.media3.session.MediaController
 import androidx.media3.session.SessionToken
+import coil.compose.AsyncImage
 import kotlinx.coroutines.delay
+import kotlin.math.atan2
+import kotlin.math.cos
+import kotlin.math.sin
 
-private val Navy = Color(0xFF081321)
-private val Blue = Color(0xFF168BDE)
+private val Navy = Color(0xFF050D1D)
+private val Blue = Color(0xFF13BFFF)
+private val Purple = Color(0xFF9B42FF)
 private val Panel = Color(0xFF11243A)
 
 class MainActivity : ComponentActivity() {
@@ -61,7 +75,8 @@ class MainActivity : ComponentActivity() {
                         override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
                             val title = mediaItem?.mediaMetadata?.title?.toString()
                             val artist = mediaItem?.mediaMetadata?.artist?.toString()
-                            if (title != null) selectedTrack = selectedTrack?.copy(title = title, artist = artist ?: selectedTrack?.artist.orEmpty())
+                            val art = mediaItem?.mediaMetadata?.artworkUri
+                            if (title != null) selectedTrack = selectedTrack?.copy(title = title, artist = artist ?: selectedTrack?.artist.orEmpty(), artworkUri = art)
                         }
                     }
                     active.addListener(listener)
@@ -79,8 +94,9 @@ class MainActivity : ComponentActivity() {
                     onTrackSelected = { track, queue ->
                         val index = queue.indexOfFirst { it.id == track.id }.coerceAtLeast(0)
                         val items = queue.map { item ->
-                            MediaItem.Builder().setUri(item.uri).setMediaMetadata(MediaMetadata.Builder()
-                                .setTitle(item.title).setArtist(item.artist).build()).build()
+                            val metadata = MediaMetadata.Builder().setTitle(item.title).setArtist(item.artist)
+                            item.artworkUri?.let { metadata.setArtworkUri(it) }
+                            MediaItem.Builder().setUri(item.uri).setMediaMetadata(metadata.build()).build()
                         }
                         active.setMediaItems(items, index, 0L)
                         active.prepare()
@@ -109,20 +125,24 @@ private fun AydinApp(
     var effectMessage by remember { mutableStateOf("") }
     DisposableEffect(effects) { onDispose { effects.release() } }
     Scaffold(containerColor = Navy, bottomBar = {
-        NavigationBar(containerColor = Color(0xFF0D1C2D)) {
+        NavigationBar(containerColor = Color(0xFF07152A)) {
             titles.forEachIndexed { index, title ->
                 NavigationBarItem(selected = selected == index, onClick = { selected = index },
                     icon = { Icon(icons[index], contentDescription = title) }, label = { Text(title, fontSize = 10.sp) })
             }
         }
     }) { padding ->
-        Column(Modifier.fillMaxSize().background(Brush.verticalGradient(listOf(Color(0xFF10243B), Navy)))
-            .padding(padding).padding(horizontal = 20.dp, vertical = 18.dp)) {
+        Column(Modifier.fillMaxSize().background(Brush.verticalGradient(listOf(Color(0xFF07152A), Navy)))
+            .padding(padding).padding(horizontal = 14.dp, vertical = 10.dp)) {
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                Text("AYDIN", color = Color.White, fontSize = 25.sp, fontWeight = FontWeight.Black)
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Icon(Icons.Filled.MusicNote, contentDescription = null, tint = Blue, modifier = Modifier.size(27.dp))
+                    Spacer(Modifier.width(6.dp))
+                    Text("AYDIN", color = Color.White, fontSize = 25.sp, fontWeight = FontWeight.Black)
+                }
                 Text("MUSIC PLAYER", color = Color(0xFF77BFFF), fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
             }
-            Spacer(Modifier.height(14.dp))
+            Spacer(Modifier.height(6.dp))
             when (selected) {
                 0 -> HomeScreen(selectedTrack, isPlaying, player, audioSessionId, onTogglePlay,
                     speakers, surround, treble,
@@ -134,8 +154,7 @@ private fun AydinApp(
                 3 -> EffectsScreen(speakers, surround, treble,
                     { enabled -> val ok = effects.setSpeakers(enabled); if (ok) speakers = enabled else effectMessage = "این افکت پشتیبانی نمی‌شود." },
                     { enabled -> val ok = effects.setSurround(enabled); if (ok) surround = enabled else effectMessage = "این افکت پشتیبانی نمی‌شود." },
-                    { enabled -> val ok = effects.setTreble(enabled); if (ok) treble = enabled else effectMessage = "این افکت پشتیبانی نمی‌شود." },
-                    effectMessage)
+                    { enabled -> val ok = effects.setTreble(enabled); if (ok) treble = enabled else effectMessage = "این افکت پشتیبانی نمی‌شود." }, effectMessage)
                 else -> PlaceholderScreen("تنظیمات", "زبان، ظاهر و تنظیمات پخش Aydin")
             }
         }
@@ -148,20 +167,20 @@ private fun HomeScreen(
     speakers: Boolean, surround: Boolean, treble: Boolean,
     onSpeakers: (Boolean) -> Unit, onSurround: (Boolean) -> Unit, onTreble: (Boolean) -> Unit
 ) {
+    val context = LocalContext.current
     var position by remember { mutableLongStateOf(player.currentPosition.coerceAtLeast(0)) }
     var duration by remember { mutableLongStateOf(player.duration.coerceAtLeast(0)) }
-    var seeking by remember { mutableStateOf(false) }
-    LaunchedEffect(player) {
-        while (true) {
-            if (!seeking) {
-                position = player.currentPosition.coerceAtLeast(0)
-                duration = player.duration.coerceAtLeast(0)
-            }
-            delay(250)
-        }
-    }
     var repeatMode by remember { mutableIntStateOf(player.repeatMode) }
     var shuffle by remember { mutableStateOf(player.shuffleModeEnabled) }
+    val prefs = remember { context.getSharedPreferences("aydin_library", android.content.Context.MODE_PRIVATE) }
+    var favorite by remember(track?.id) { mutableStateOf(track?.let { prefs.getStringSet("favorites", emptySet())?.contains(it.id.toString()) } == true) }
+    LaunchedEffect(player) {
+        while (true) {
+            position = player.currentPosition.coerceAtLeast(0)
+            duration = player.duration.coerceAtLeast(0)
+            delay(180)
+        }
+    }
     DisposableEffect(player) {
         val listener = object : Player.Listener {
             override fun onRepeatModeChanged(repeatModeValue: Int) { repeatMode = repeatModeValue }
@@ -171,104 +190,170 @@ private fun HomeScreen(
         player.addListener(listener)
         onDispose { player.removeListener(listener) }
     }
-    Column(Modifier.fillMaxSize(), horizontalAlignment = Alignment.CenterHorizontally) {
-        Text("موسیقی خودت را زندگی کن", color = Color(0xFFB8D7F3), fontSize = 15.sp)
-        Spacer(Modifier.height(14.dp))
-        Box(Modifier.size(170.dp).background(Brush.linearGradient(listOf(Color(0xFF1E83CB), Color(0xFF102B49), Color(0xFF07111E))), CircleShape),
-            contentAlignment = Alignment.Center) {
-            Box(Modifier.size(136.dp).background(Color(0xFF0C1B2C), CircleShape), contentAlignment = Alignment.Center) {
-                Text("♫", color = Color(0xFF70C4FF), fontSize = 58.sp)
+    val levels = rememberSpectrumLevels(audioSessionId, isPlaying)
+    val progress = if (duration > 0) (position.toFloat() / duration).coerceIn(0f, 1f) else 0f
+
+    Column(Modifier.fillMaxSize(), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.SpaceEvenly) {
+        Text("موسیقی خودت را زندگی کن", color = Color(0xFFB8D7F3), fontSize = 13.sp)
+        Row(Modifier.fillMaxWidth().height(222.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.Center) {
+            SpectrumSide(levels, Modifier.width(48.dp).height(174.dp), reverse = true)
+            CircularAlbumSeek(track?.artworkUri, progress, duration > 0, onSeek = { fraction ->
+                if (duration > 0) { val target = (duration * fraction).toLong(); player.seekTo(target); position = target }
+            }, modifier = Modifier.size(224.dp))
+            SpectrumSide(levels, Modifier.width(48.dp).height(174.dp), reverse = false)
+        }
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
+            IconButton(onClick = {
+                val key = track?.id?.toString() ?: return@IconButton
+                val current = prefs.getStringSet("favorites", emptySet())?.toMutableSet() ?: mutableSetOf()
+                if (current.contains(key)) current.remove(key) else current.add(key)
+                prefs.edit().putStringSet("favorites", current).apply()
+                favorite = current.contains(key)
+            }, enabled = track != null) {
+                Icon(if (favorite) Icons.Filled.Favorite else Icons.Filled.FavoriteBorder, contentDescription = "علاقه‌مندی",
+                    tint = if (favorite) Color(0xFFFF477E) else Color(0xFF62B8FF), modifier = Modifier.size(30.dp))
+            }
+            Column(Modifier.weight(1f), horizontalAlignment = Alignment.CenterHorizontally) {
+                Text(track?.title ?: "هنوز آهنگی انتخاب نشده", color = Color.White, fontSize = 19.sp, fontWeight = FontWeight.Bold, maxLines = 1)
+                Text(track?.artist ?: "برای شروع از کتابخانه آهنگ انتخاب کن", color = Color(0xFFAFC3DA), fontSize = 13.sp, maxLines = 1)
+            }
+            IconButton(onClick = {
+                val current = track ?: return@IconButton
+                val intent = Intent(Intent.ACTION_SEND).apply {
+                    type = "audio/*"; putExtra(Intent.EXTRA_STREAM, current.uri)
+                    clipData = android.content.ClipData.newUri(context.contentResolver, current.title, current.uri)
+                    addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                }
+                context.startActivity(Intent.createChooser(intent, "اشتراک‌گذاری ${current.title}"))
+            }, enabled = track != null) {
+                Icon(Icons.Filled.Share, contentDescription = "اشتراک‌گذاری", tint = Color(0xFF62B8FF), modifier = Modifier.size(29.dp))
             }
         }
-        Spacer(Modifier.height(10.dp))
-        Text(track?.title ?: "هنوز آهنگی انتخاب نشده", color = Color.White, fontSize = 19.sp, fontWeight = FontWeight.Bold, maxLines = 1)
-        Text(track?.artist ?: "برای شروع، از کتابخانه آهنگ انتخاب کن", color = Color(0xFF91A9C1), fontSize = 13.sp, maxLines = 1)
-        SpectrumBars(audioSessionId, isPlaying)
-        Slider(value = if (duration > 0) (position.toFloat() / duration).coerceIn(0f, 1f) else 0f,
-            onValueChange = { value -> seeking = true; position = (duration * value).toLong() },
-            onValueChangeFinished = { if (duration > 0) player.seekTo(position); seeking = false },
-            enabled = player.mediaItemCount > 0)
-        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-            Text(formatTime(position), color = Color(0xFF91A9C1), fontSize = 11.sp)
-            Text(formatTime(duration), color = Color(0xFF91A9C1), fontSize = 11.sp)
-        }
-        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.Center, verticalAlignment = Alignment.CenterVertically) {
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly, verticalAlignment = Alignment.CenterVertically) {
+            IconButton(onClick = {
+                player.repeatMode = when (repeatMode) {
+                    Player.REPEAT_MODE_OFF -> Player.REPEAT_MODE_ALL
+                    Player.REPEAT_MODE_ALL -> Player.REPEAT_MODE_ONE
+                    else -> Player.REPEAT_MODE_OFF
+                }
+            }) {
+                Icon(if (repeatMode == Player.REPEAT_MODE_ONE) Icons.Filled.RepeatOne else Icons.Filled.Repeat,
+                    contentDescription = when (repeatMode) { Player.REPEAT_MODE_ALL -> "تکرار همه"; Player.REPEAT_MODE_ONE -> "تکرار یک"; else -> "تکرار خاموش" },
+                    tint = if (repeatMode == Player.REPEAT_MODE_OFF) Color(0xFF71849B) else Blue, modifier = Modifier.size(29.dp))
+            }
             IconButton(onClick = { if (player.mediaItemCount > 0) player.seekToPreviousMediaItem() }, enabled = player.mediaItemCount > 0) {
                 Icon(Icons.Filled.SkipPrevious, contentDescription = "قبلی", tint = Color.White, modifier = Modifier.size(34.dp))
             }
-            Spacer(Modifier.width(18.dp))
-            Surface(color = Blue, shape = CircleShape, modifier = Modifier.size(58.dp)) {
+            Surface(color = Blue, shape = CircleShape, modifier = Modifier.size(62.dp)) {
                 IconButton(onClick = onTogglePlay) {
                     Icon(if (isPlaying) Icons.Filled.Pause else Icons.Filled.PlayArrow, contentDescription = "پخش یا مکث",
-                        tint = Color.White, modifier = Modifier.size(34.dp))
+                        tint = Color.White, modifier = Modifier.size(38.dp))
                 }
             }
-            Spacer(Modifier.width(18.dp))
             IconButton(onClick = { if (player.mediaItemCount > 0) player.seekToNextMediaItem() }, enabled = player.mediaItemCount > 0) {
                 Icon(Icons.Filled.SkipNext, contentDescription = "بعدی", tint = Color.White, modifier = Modifier.size(34.dp))
             }
+            IconButton(onClick = { player.shuffleModeEnabled = !shuffle }) {
+                Icon(Icons.Filled.Shuffle, contentDescription = "پخش تصادفی", tint = if (shuffle) Blue else Color(0xFF71849B), modifier = Modifier.size(29.dp))
+            }
         }
-        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.Center, verticalAlignment = Alignment.CenterVertically) {
-            FilterChip(selected = repeatMode == Player.REPEAT_MODE_ONE, onClick = {
-                player.repeatMode = if (repeatMode == Player.REPEAT_MODE_ONE) Player.REPEAT_MODE_OFF else Player.REPEAT_MODE_ONE
-            }, label = { Text("تکرار یک") })
-            Spacer(Modifier.width(5.dp))
-            FilterChip(selected = repeatMode == Player.REPEAT_MODE_ALL, onClick = {
-                player.repeatMode = if (repeatMode == Player.REPEAT_MODE_ALL) Player.REPEAT_MODE_OFF else Player.REPEAT_MODE_ALL
-            }, label = { Text("تکرار همه") })
-            Spacer(Modifier.width(5.dp))
-            FilterChip(selected = shuffle, onClick = { player.shuffleModeEnabled = !player.shuffleModeEnabled },
-                label = { Text("شافل") })
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly) {
+            EffectPill("3D Speakers", speakers, onSpeakers)
+            EffectPill("3D Surround", surround, onSurround)
+            EffectPill("Treble Boost", treble, onTreble)
         }
-        Row(horizontalArrangement = Arrangement.spacedBy(7.dp)) {
-            FilterChip(selected = speakers, onClick = { onSpeakers(!speakers) }, label = { Text("3D Speakers") })
-            FilterChip(selected = surround, onClick = { onSurround(!surround) }, label = { Text("3D Surround") })
-        }
-        FilterChip(selected = treble, onClick = { onTreble(!treble) }, label = { Text("Treble Boost") })
     }
 }
 
 @Composable
-private fun SpectrumBars(audioSessionId: Int, isPlaying: Boolean) {
-    val context = androidx.compose.ui.platform.LocalContext.current
-    var bars by remember { mutableStateOf(List(28) { 0.06f }) }
-    var permissionGranted by remember {
-        mutableStateOf(ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED)
-    }
-    val permissionLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { permissionGranted = it }
-    LaunchedEffect(Unit) { if (!permissionGranted) permissionLauncher.launch(Manifest.permission.RECORD_AUDIO) }
-    DisposableEffect(audioSessionId, isPlaying, permissionGranted) {
-        var visualizer: Visualizer? = null
-        if (permissionGranted && isPlaying && audioSessionId != 0) {
-            runCatching {
-                val v = Visualizer(audioSessionId)
-                v.captureSize = Visualizer.getCaptureSizeRange()[1]
-                v.setDataCaptureListener(object : Visualizer.OnDataCaptureListener {
-                    override fun onWaveFormDataCapture(v: Visualizer?, waveform: ByteArray?, samplingRate: Int) {}
-                    override fun onFftDataCapture(v: Visualizer?, fft: ByteArray?, samplingRate: Int) {
-                        if (fft != null) bars = (0 until 28).map { index ->
-                            val bin = (index + 1).coerceAtMost(fft.size - 1)
-                            val real = fft[bin].toInt()
-                            val imag = if (bin + 1 < fft.size) fft[bin + 1].toInt() else 0
-                            (kotlin.math.sqrt((real * real + imag * imag).toDouble()) / 42.0).toFloat().coerceIn(0.06f, 1f)
-                        }
-                    }
-                }, Visualizer.getMaxCaptureRate() / 2, false, true)
-                v.enabled = true
-                visualizer = v
+private fun CircularAlbumSeek(artworkUri: android.net.Uri?, progress: Float, enabled: Boolean, onSeek: (Float) -> Unit, modifier: Modifier = Modifier) {
+    Box(modifier.pointerInput(enabled) {
+        fun seekAt(point: Offset) {
+            val cx = size.width / 2f
+            val cy = size.height / 2f
+            val angle = Math.toDegrees(atan2((point.y - cy).toDouble(), (point.x - cx).toDouble())).toFloat()
+            val fraction = ((angle + 90f + 360f) % 360f) / 360f
+            if (enabled) onSeek(fraction)
+        }
+        detectTapGestures { seekAt(it) }
+    }.pointerInput(enabled) {
+        detectDragGestures { change, _ -> change.consume(); seekAt(change.position) }
+    }, contentAlignment = Alignment.Center) {
+        Canvas(Modifier.fillMaxSize()) {
+            val stroke = 9.dp.toPx()
+            val inset = stroke / 2f + 3.dp.toPx()
+            drawArc(Color(0xFF20365B), -90f, 360f, false, topLeft = Offset(inset, inset),
+                size = androidx.compose.ui.geometry.Size(size.width - inset * 2, size.height - inset * 2),
+                style = androidx.compose.ui.graphics.drawscope.Stroke(stroke, cap = StrokeCap.Round))
+            if (progress > 0f) drawArc(Brush.sweepGradient(listOf(Blue, Purple, Blue)), -90f, 360f * progress, false,
+                topLeft = Offset(inset, inset), size = androidx.compose.ui.geometry.Size(size.width - inset * 2, size.height - inset * 2),
+                style = androidx.compose.ui.graphics.drawscope.Stroke(stroke, cap = StrokeCap.Round))
+            val radius = size.minDimension / 2f - inset
+            val angle = Math.toRadians((-90.0 + 360.0 * progress).toDouble())
+            drawCircle(Color.White, radius = 6.dp.toPx(), center = Offset(size.width / 2f + cos(angle).toFloat() * radius,
+                size.height / 2f + sin(angle).toFloat() * radius))
+        }
+        Box(Modifier.fillMaxSize().padding(17.dp).clip(CircleShape).background(Color(0xFF10243B)), contentAlignment = Alignment.Center) {
+            if (artworkUri != null) {
+                AsyncImage(model = artworkUri, contentDescription = "کاور آهنگ", modifier = Modifier.fillMaxSize().clip(CircleShape), contentScale = ContentScale.Crop)
+            } else {
+                Icon(Icons.Filled.MusicNote, contentDescription = null, tint = Color(0xFF75C9FF), modifier = Modifier.size(72.dp))
             }
+        }
+    }
+}
+
+@Composable
+private fun rememberSpectrumLevels(audioSessionId: Int, isPlaying: Boolean): List<Float> {
+    val context = LocalContext.current
+    var levels by remember { mutableStateOf(List(22) { 0.06f }) }
+    var granted by remember { mutableStateOf(ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED) }
+    val launcher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted = it }
+    LaunchedEffect(Unit) { if (!granted) launcher.launch(Manifest.permission.RECORD_AUDIO) }
+    DisposableEffect(audioSessionId, isPlaying, granted) {
+        var visualizer: Visualizer? = null
+        if (granted && isPlaying && audioSessionId != 0) runCatching {
+            val visual = Visualizer(audioSessionId)
+            visual.captureSize = Visualizer.getCaptureSizeRange()[1]
+            visual.setDataCaptureListener(object : Visualizer.OnDataCaptureListener {
+                override fun onWaveFormDataCapture(v: Visualizer?, waveform: ByteArray?, samplingRate: Int) {}
+                override fun onFftDataCapture(v: Visualizer?, fft: ByteArray?, samplingRate: Int) {
+                    if (fft != null) levels = (0 until 22).map { index ->
+                        val bin = (index + 2).coerceAtMost(fft.size - 1)
+                        val re = fft[bin].toInt()
+                        val im = if (bin + 1 < fft.size) fft[bin + 1].toInt() else 0
+                        (kotlin.math.sqrt((re * re + im * im).toDouble()) / 38.0).toFloat().coerceIn(0.06f, 1f)
+                    }
+                }
+            }, Visualizer.getMaxCaptureRate() / 2, false, true)
+            visual.enabled = true
+            visualizer = visual
         }
         onDispose { runCatching { visualizer?.release() } }
     }
-    Canvas(Modifier.fillMaxWidth().height(34.dp)) {
+    return levels
+}
+
+@Composable
+private fun SpectrumSide(levels: List<Float>, modifier: Modifier = Modifier, reverse: Boolean) {
+    Canvas(modifier) {
         val gap = 3.dp.toPx()
-        val barWidth = (size.width - gap * (bars.size - 1)) / bars.size
-        bars.forEachIndexed { index, level ->
+        val barWidth = (size.width - gap * (levels.size - 1)) / levels.size
+        levels.forEachIndexed { index, level ->
             val h = size.height * level
-            drawRect(Blue, topLeft = androidx.compose.ui.geometry.Offset(index * (barWidth + gap), (size.height - h) / 2),
-                size = androidx.compose.ui.geometry.Size(barWidth, h))
+            val xIndex = if (reverse) levels.lastIndex - index else index
+            val x = xIndex * (barWidth + gap)
+            drawRoundRect(Brush.verticalGradient(listOf(if (reverse) Blue else Purple, Color(0xFF2756D9))),
+                topLeft = Offset(x, (size.height - h) / 2), size = androidx.compose.ui.geometry.Size(barWidth, h),
+                cornerRadius = androidx.compose.ui.geometry.CornerRadius(barWidth / 2))
         }
     }
+}
+
+@Composable
+private fun EffectPill(label: String, selected: Boolean, onClick: (Boolean) -> Unit) {
+    FilterChip(selected = selected, onClick = { onClick(!selected) }, label = { Text(label, fontSize = 10.sp) },
+        modifier = Modifier.padding(horizontal = 1.dp))
 }
 
 @Composable
