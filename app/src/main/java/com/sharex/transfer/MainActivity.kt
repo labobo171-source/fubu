@@ -236,7 +236,7 @@ private fun HomeScreen(
                 Icon(Icons.Default.Shield, null, tint = Cyan)
                 Spacer(Modifier.width(10.dp))
                 Column {
-                    Text("اتصال امن و مستقیم", color = Color.White, fontWeight = FontWeight.Bold)
+                    Text("اتصال مستقیم در شبکه محلی", color = Color.White, fontWeight = FontWeight.Bold)
                     Text("بدون مصرف اینترنت و بدون سرور پولی", color = Muted, fontSize = 11.sp)
                 }
             }
@@ -255,9 +255,13 @@ private fun InfoScreen(title: String, description: String, modifier: Modifier = 
 
 private fun localIpv4Address(): String {
     return try {
-        NetworkInterface.getNetworkInterfaces().toList()
+        val interfaces = NetworkInterface.getNetworkInterfaces().toList()
+        val addresses = interfaces
+            .filter { it.isUp && !it.isLoopback }
+            .sortedBy { if (it.name.startsWith("wlan", ignoreCase = true)) 0 else 1 }
             .flatMap { it.inetAddresses.toList() }
-            .firstOrNull { !it.isLoopbackAddress && it is java.net.Inet4Address }
+        (addresses.firstOrNull { !it.isLoopbackAddress && it is java.net.Inet4Address && it.hostAddress?.startsWith("192.168.") == true }
+            ?: addresses.firstOrNull { !it.isLoopbackAddress && it is java.net.Inet4Address })
             ?.hostAddress ?: "IP پیدا نشد"
     } catch (_: Exception) { "IP پیدا نشد" }
 }
@@ -303,7 +307,17 @@ private fun receiveFiles(context: Context, socket: Socket) {
         val size = input.readLong()
         require(size in 0..(2L * 1024 * 1024 * 1024)) { "اندازه فایل نامعتبر است" }
         val safeName = name.ifBlank { "received_" + (index + 1) }
-        val file = java.io.File(folder, safeName)
+        var file = java.io.File(folder, safeName)
+        if (file.exists()) {
+            val base = file.nameWithoutExtension
+            val ext = file.extension
+            var suffix = 1
+            while (file.exists()) {
+                val candidate = if (ext.isBlank()) base + " (" + suffix + ")" else base + " (" + suffix + ")." + ext
+                file = java.io.File(folder, candidate)
+                suffix++
+            }
+        }
         BufferedOutputStream(file.outputStream()).use { output ->
             val buffer = ByteArray(64 * 1024)
             var remaining = size
