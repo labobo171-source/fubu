@@ -34,7 +34,13 @@ import androidx.core.content.ContextCompat
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
-data class AydinTrack(val id: Long, val title: String, val artist: String, val uri: Uri)
+data class AydinTrack(
+    val id: Long,
+    val title: String,
+    val artist: String,
+    val uri: Uri,
+    val artworkUri: Uri?
+)
 private val libraryPanel = Color(0xFF11243A)
 
 @Composable
@@ -117,18 +123,21 @@ private fun queryAydinTracks(context: android.content.Context, sort: String): Li
     }
     val result = mutableListOf<AydinTrack>()
     val cursor: Cursor? = context.contentResolver.query(collection,
-        arrayOf(MediaStore.Audio.Media._ID, MediaStore.Audio.Media.TITLE, MediaStore.Audio.Media.ARTIST),
+        arrayOf(MediaStore.Audio.Media._ID, MediaStore.Audio.Media.TITLE, MediaStore.Audio.Media.ARTIST, MediaStore.Audio.Media.ALBUM_ID),
         "${MediaStore.Audio.Media.IS_MUSIC} != 0", null, order)
     cursor?.use {
         val idColumn = it.getColumnIndexOrThrow(MediaStore.Audio.Media._ID)
         val titleColumn = it.getColumnIndexOrThrow(MediaStore.Audio.Media.TITLE)
         val artistColumn = it.getColumnIndexOrThrow(MediaStore.Audio.Media.ARTIST)
+        val albumColumn = it.getColumnIndexOrThrow(MediaStore.Audio.Media.ALBUM_ID)
         while (it.moveToNext()) {
             val id = it.getLong(idColumn)
             val title = it.getString(titleColumn) ?: "بدون نام"
             val rawArtist = it.getString(artistColumn)
             val artist = if (rawArtist.isNullOrBlank() || rawArtist == "<unknown>") "خواننده نامشخص" else rawArtist
-            result += AydinTrack(id, title, artist, Uri.withAppendedPath(collection, id.toString()))
+            val albumId = it.getLong(albumColumn)
+            val art = if (albumId > 0) Uri.parse("content://media/external/audio/albumart/$albumId") else null
+            result += AydinTrack(id, title, artist, Uri.withAppendedPath(collection, id.toString()), art)
         }
     }
     return result
