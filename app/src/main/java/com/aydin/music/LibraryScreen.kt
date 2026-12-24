@@ -31,7 +31,7 @@ import androidx.core.content.ContextCompat
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
-internal data class AydinTrack(val id: Long, val title: String, val artist: String, val uri: Uri)
+data class AydinTrack(val id: Long, val title: String, val artist: String, val uri: Uri)
 private val libraryPanel = Color(0xFF11243A)
 
 @Composable
