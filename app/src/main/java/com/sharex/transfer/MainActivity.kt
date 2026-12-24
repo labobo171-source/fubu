@@ -65,7 +65,7 @@ private fun ShareXApp() {
         contract = ActivityResultContracts.OpenMultipleDocuments()
     ) { uris ->
         selectedUris = uris
-        notice = if (uris.isEmpty()) "فایلی انتخاب نشد." else "${uris.size} فایل برای ارسال انتخاب شد. برای انتقال، ابتدا باید دستگاه مقصد متصل شود."
+        notice = if (uris.isEmpty()) "فایلی انتخاب نشد." else "${uris.size} فایل برای ارسال انتخاب شد. برای ارسال، دکمه ارسال را بزن و IP گوشی گیرنده را وارد کن."
     }
 
     MaterialTheme(colorScheme = darkColorScheme(
