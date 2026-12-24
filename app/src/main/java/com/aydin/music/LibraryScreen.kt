@@ -27,6 +27,8 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.content.ContextCompat
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 
 private data class AydinTrack(val id: Long, val title: String, val artist: String, val uri: Uri)
 private val libraryPanel = Color(0xFF11243A)
@@ -40,7 +42,7 @@ fun LibraryScreen() {
     var search by remember { mutableStateOf("") }
     var sort by remember { mutableStateOf("title") }
     val requestPermission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted = it }
-    LaunchedEffect(granted, sort) { if (granted) tracks = queryAydinTracks(context, sort) }
+    LaunchedEffect(granted, sort) { if (granted) tracks = withContext(Dispatchers.IO) { queryAydinTracks(context, sort) } }
     Column(Modifier.fillMaxSize()) {
         Text("کتابخانه موسیقی", color = Color.White, fontSize = 22.sp, fontWeight = FontWeight.Bold)
         Spacer(Modifier.height(10.dp))
