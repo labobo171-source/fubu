@@ -35,7 +35,7 @@ internal data class AydinTrack(val id: Long, val title: String, val artist: Stri
 private val libraryPanel = Color(0xFF11243A)
 
 @Composable
-fun LibraryScreen(onTrackSelected: (AydinTrack) -> Unit) {
+fun LibraryScreen(onTrackSelected: (AydinTrack, List<AydinTrack>) -> Unit) {
     val context = LocalContext.current
     val permission = if (Build.VERSION.SDK_INT >= 33) Manifest.permission.READ_MEDIA_AUDIO else Manifest.permission.READ_EXTERNAL_STORAGE
     var granted by remember { mutableStateOf(ContextCompat.checkSelfPermission(context, permission) == PackageManager.PERMISSION_GRANTED) }
@@ -72,7 +72,7 @@ fun LibraryScreen(onTrackSelected: (AydinTrack) -> Unit) {
                             Box(Modifier.size(44.dp).background(Color(0xFF1B3B5B), RoundedCornerShape(10.dp)), contentAlignment = Alignment.Center) {
                                 Icon(Icons.Filled.MusicNote, contentDescription = null, tint = Color(0xFF83C9FF))
                             }
-                            Column(Modifier.weight(1f).padding(horizontal = 10.dp).clickable { onTrackSelected(track) }) {
+                            Column(Modifier.weight(1f).padding(horizontal = 10.dp).clickable { onTrackSelected(track, tracks) }) {
                                 Text(track.title, color = Color.White, fontWeight = FontWeight.SemiBold, maxLines = 1)
                                 Text(track.artist, color = Color(0xFF9BB2C9), fontSize = 12.sp, maxLines = 1)
                             }
