@@ -3,6 +3,7 @@ package com.sharex.transfer
 import android.content.Intent
 import android.net.Uri
 import android.os.Bundle
+import android.graphics.Bitmap
 import android.content.Context
 import android.provider.OpenableColumns
 import kotlinx.coroutines.Dispatchers
@@ -29,6 +30,13 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.*
 import androidx.compose.material3.*
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.foundation.Image
+import com.google.zxing.BarcodeFormat
+import com.google.zxing.EncodeHintType
+import com.google.zxing.qrcode.QRCodeWriter
+import com.journeyapps.barcodescanner.ScanContract
+import com.journeyapps.barcodescanner.ScanOptions
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -56,16 +64,52 @@ private fun ShareXApp() {
     var tab by remember { mutableIntStateOf(0) }
     var selectedUris by remember { mutableStateOf<List<Uri>>(emptyList()) }
     var notice by remember { mutableStateOf<String?>(null) }
-    var ipDialog by remember { mutableStateOf(false) }
-    var destinationIp by remember { mutableStateOf("") }
+    var receiveDialog by remember { mutableStateOf(false) }
+    var receiveQrText by remember { mutableStateOf("") }
     var transferBusy by remember { mutableStateOf(false) }
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
+    val scanner = rememberLauncherForActivityResult(ScanContract()) { scanResult ->
+        val raw = scanResult.contents
+        if (raw.isNullOrBlank()) {
+            notice = "اسکن QR لغو شد."
+        } else {
+            val parts = raw.split("|")
+            if (parts.size != 3 || parts[0] != "SHAREX" || parts[1].isBlank() || parts[2].toIntOrNull() != 8988) {
+                notice = "QR معتبر ShareX نیست."
+            } else if (selectedUris.isEmpty()) {
+                notice = "ابتدا فایل‌هایی را برای ارسال انتخاب کن."
+            } else if (!transferBusy) {
+                transferBusy = true
+                val files = selectedUris.toList()
+                scope.launch {
+                    val result = withContext(Dispatchers.IO) {
+                        try {
+                            Socket(parts[1], 8988).use { socket -> sendFiles(context, socket, files) }
+                            "ارسال فایل‌ها با موفقیت انجام شد."
+                        } catch (e: Exception) {
+                            "ارسال ناموفق بود: " + (e.message ?: "خطای اتصال") + ". مطمئن شو گوشی گیرنده در حالت دریافت است و هر دو دستگاه روی یک شبکه‌اند."
+                        }
+                    }
+                    transferBusy = false
+                    if (result.startsWith("ارسال فایل‌ها")) selectedUris = emptyList()
+                    notice = result
+                }
+            }
+        }
+    }
+    val startQrScan = {
+        val options = ScanOptions().setDesiredBarcodeFormats(ScanOptions.QR_CODE)
+            .setPrompt("QR گوشی گیرنده را اسکن کن")
+            .setBeepEnabled(false)
+            .setOrientationLocked(false)
+        scanner.launch(options)
+    }
     val picker = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.OpenMultipleDocuments()
     ) { uris ->
         selectedUris = uris
-        notice = if (uris.isEmpty()) "فایلی انتخاب نشد." else "${uris.size} فایل برای ارسال انتخاب شد. برای ارسال، دکمه ارسال را بزن و IP گوشی گیرنده را وارد کن."
+        notice = if (uris.isEmpty()) "فایلی انتخاب نشد." else "${uris.size} فایل انتخاب شد. برای ارسال، دکمه اسکن QR را بزن."
     }
 
     MaterialTheme(colorScheme = darkColorScheme(
@@ -87,9 +131,9 @@ private fun ShareXApp() {
                 0 -> HomeScreen(
                     modifier = Modifier.padding(padding),
                     selectedCount = selectedUris.size,
-                    onSend = { if (selectedUris.isEmpty()) picker.launch(arrayOf("*/*")) else ipDialog = true },
+                    onSend = { if (selectedUris.isEmpty()) picker.launch(arrayOf("*/*")) else startQrScan() },
                     onReceive = { if (transferBusy) { notice = "یک عملیات انتقال در حال اجراست." } else { transferBusy = true; val ip = localIpv4Address(); notice = "حالت دریافت فعال شد. IP این گوشی: " + ip + "\nدرگاه: 8988\nمنتظر اتصال فرستنده هستیم..."; scope.launch { val result = withContext(Dispatchers.IO) { try { ServerSocket(8988).use { server -> server.soTimeout = 120000; server.accept().use { socket -> receiveFiles(context, socket) } }; "دریافت فایل‌ها با موفقیت انجام شد. مسیر: Android/data/com.sharex.transfer/files/ShareX" } catch (e: Exception) { "دریافت انجام نشد: " + (e.message ?: "خطای اتصال") } }; transferBusy = false; notice = result } } },
-                    onScan = { notice = "اسکن QR در نسخه بعدی پس از اضافه شدن اتصال دستگاه‌ها فعال می‌شود." },
+                    onScan = { startQrScan() },
                     onCategory = { mime -> picker.launch(arrayOf(mime)) },
                     onOpenFiles = { tab = 1 }
                 )
@@ -98,40 +142,23 @@ private fun ShareXApp() {
                 else -> InfoScreen("تنظیمات ShareX", "زبان، نام دستگاه، امنیت اتصال و تنظیمات انتقال در این بخش قرار می‌گیرند.", Modifier.padding(padding))
             }
         }
-        if (ipDialog) {
+        if (receiveDialog) {
+            val qrBitmap = remember(receiveQrText) { createQrBitmap(receiveQrText) }
             AlertDialog(
-                onDismissRequest = { ipDialog = false },
-                title = { Text("آدرس گوشی گیرنده") },
+                onDismissRequest = { receiveDialog = false },
+                title = { Text("اسکن این کد برای ارسال فایل") },
                 text = {
-                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Text("هر دو گوشی باید به یک Wi-Fi یا هات‌اسپات متصل باشند. IP نمایش‌داده‌شده در گوشی گیرنده را وارد کن.")
-                        OutlinedTextField(value = destinationIp, onValueChange = { destinationIp = it }, label = { Text("IP گیرنده") }, singleLine = true)
+                    Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                        Text("گوشی فرستنده باید دکمه اسکن QR را بزند. هر دو گوشی به یک Wi-Fi یا هات‌اسپات متصل باشند.")
+                        qrBitmap?.let { Image(bitmap = it.asImageBitmap(), contentDescription = "کد QR اتصال ShareX", modifier = Modifier.size(230.dp)) }
+                        Text("IP: ${receiveQrText.split("|").getOrNull(1) ?: ""}   •   درگاه: 8988", color = Muted)
+                        Text("منتظر اتصال فرستنده هستیم…", color = Cyan)
                     }
                 },
-                confirmButton = {
-                    TextButton(onClick = {
-                        val target = destinationIp.trim()
-                        if (target.isNotBlank() && !transferBusy) {
-                            ipDialog = false
-                            transferBusy = true
-                            val files = selectedUris.toList()
-                            scope.launch {
-                                val result = withContext(Dispatchers.IO) {
-                                    try {
-                                        Socket(target, 8988).use { socket -> sendFiles(context, socket, files) }
-                                        "ارسال فایل‌ها با موفقیت انجام شد."
-                                    } catch (e: Exception) {
-                                        "ارسال ناموفق بود: " + (e.message ?: "خطای اتصال") + ". مطمئن شو گوشی گیرنده در حالت دریافت است و هر دو دستگاه روی یک شبکه‌اند."
-                                    }
-                                }
-                                transferBusy = false
-                                if (result.startsWith("ارسال فایل‌ها")) selectedUris = emptyList()
-                                notice = result
-                            }
-                        }
-                    }) { Text("شروع ارسال") }
-                },
-                dismissButton = { TextButton(onClick = { ipDialog = false }) { Text("لغو") } }
+                confirmButton = { TextButton(onClick = { receiveDialog = false }) { Text("بستن") } },
+                containerColor = Panel,
+                titleContentColor = Color.White,
+                textContentColor = Color.White
             )
         }
         notice?.let { message ->
@@ -252,6 +279,18 @@ private fun InfoScreen(title: String, description: String, modifier: Modifier = 
     }
 }
 
+
+private fun createQrBitmap(value: String): Bitmap? {
+    return try {
+        val matrix = QRCodeWriter().encode(value, BarcodeFormat.QR_CODE, 640, 640,
+            mapOf(EncodeHintType.MARGIN to 1))
+        Bitmap.createBitmap(640, 640, Bitmap.Config.ARGB_8888).also { bitmap ->
+            for (x in 0 until 640) for (y in 0 until 640) {
+                bitmap.setPixel(x, y, if (matrix[x, y]) android.graphics.Color.BLACK else android.graphics.Color.WHITE)
+            }
+        }
+    } catch (_: Exception) { null }
+}
 
 private fun localIpv4Address(): String {
     return try {
