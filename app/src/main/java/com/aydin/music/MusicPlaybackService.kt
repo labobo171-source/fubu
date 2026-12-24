@@ -18,6 +18,7 @@ class MusicPlaybackService : MediaSessionService() {
             shuffleModeEnabled = false
         }
         player = exoPlayer
+        audioSessionId = exoPlayer.audioSessionId
         mediaSession = MediaSession.Builder(this, exoPlayer).build()
     }
 
@@ -28,6 +29,13 @@ class MusicPlaybackService : MediaSessionService() {
         mediaSession?.release()
         player = null
         mediaSession = null
+        audioSessionId = 0
         super.onDestroy()
+    }
+
+    companion object {
+        @Volatile
+        var audioSessionId: Int = 0
+            private set
     }
 }
