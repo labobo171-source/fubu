@@ -3,6 +3,18 @@ package com.sharex.transfer
 import android.content.Intent
 import android.net.Uri
 import android.os.Bundle
+import android.content.Context
+import android.provider.OpenableColumns
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import java.io.BufferedInputStream
+import java.io.BufferedOutputStream
+import java.io.DataInputStream
+import java.io.DataOutputStream
+import java.net.ServerSocket
+import java.net.Socket
+import java.net.NetworkInterface
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
@@ -16,6 +28,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.*
 import androidx.compose.material3.*
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -43,6 +56,11 @@ private fun ShareXApp() {
     var tab by remember { mutableIntStateOf(0) }
     var selectedUris by remember { mutableStateOf<List<Uri>>(emptyList()) }
     var notice by remember { mutableStateOf<String?>(null) }
+    var ipDialog by remember { mutableStateOf(false) }
+    var destinationIp by remember { mutableStateOf("") }
+    var transferBusy by remember { mutableStateOf(false) }
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
     val picker = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.OpenMultipleDocuments()
     ) { uris ->
@@ -69,14 +87,8 @@ private fun ShareXApp() {
                 0 -> HomeScreen(
                     modifier = Modifier.padding(padding),
                     selectedCount = selectedUris.size,
-                    onSend = {
-                        if (selectedUris.isEmpty()) {
-                            picker.launch(arrayOf("*/*"))
-                        } else {
-                            notice = "فایل‌ها انتخاب شده‌اند، اما ارسال واقعی هنوز فعال نیست. ابتدا باید اتصال بین دو گوشی و موتور انتقال فایل تکمیل شود."
-                        }
-                    },
-                    onReceive = { notice = "حالت دریافت انتخاب شد. موتور اتصال مستقیم و دریافت فایل هنوز در حال پیاده‌سازی است؛ در این نسخه دریافت واقعی انجام نمی‌شود." },
+                    onSend = { if (selectedUris.isEmpty()) picker.launch(arrayOf("*/*")) else ipDialog = true },
+                    onReceive = { if (transferBusy) { notice = "یک عملیات انتقال در حال اجراست." } else { transferBusy = true; val ip = localIpv4Address(); notice = "حالت دریافت فعال شد. IP این گوشی: " + ip + "\nدرگاه: 8988\nمنتظر اتصال فرستنده هستیم..."; scope.launch { val result = withContext(Dispatchers.IO) { try { ServerSocket(8988).use { server -> server.soTimeout = 120000; server.accept().use { socket -> receiveFiles(context, socket) } }; "دریافت فایل‌ها با موفقیت انجام شد. مسیر: Android/data/com.sharex.transfer/files/ShareX" } catch (e: Exception) { "دریافت انجام نشد: " + (e.message ?: "خطای اتصال") } }; transferBusy = false; notice = result } } },
                     onScan = { notice = "اسکن QR در نسخه بعدی پس از اضافه شدن اتصال دستگاه‌ها فعال می‌شود." },
                     onCategory = { mime -> picker.launch(arrayOf(mime)) },
                     onOpenFiles = { tab = 1 }
@@ -85,6 +97,42 @@ private fun ShareXApp() {
                 2 -> InfoScreen("تاریخچه انتقال", "پس از پیاده‌سازی موتور انتقال، سوابق ارسال و دریافت اینجا نمایش داده می‌شود.", Modifier.padding(padding))
                 else -> InfoScreen("تنظیمات ShareX", "زبان، نام دستگاه، امنیت اتصال و تنظیمات انتقال در این بخش قرار می‌گیرند.", Modifier.padding(padding))
             }
+        }
+        if (ipDialog) {
+            AlertDialog(
+                onDismissRequest = { ipDialog = false },
+                title = { Text("آدرس گوشی گیرنده") },
+                text = {
+                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Text("هر دو گوشی باید به یک Wi-Fi یا هات‌اسپات متصل باشند. IP نمایش‌داده‌شده در گوشی گیرنده را وارد کن.")
+                        OutlinedTextField(value = destinationIp, onValueChange = { destinationIp = it }, label = { Text("IP گیرنده") }, singleLine = true)
+                    }
+                },
+                confirmButton = {
+                    TextButton(onClick = {
+                        val target = destinationIp.trim()
+                        if (target.isNotBlank() && !transferBusy) {
+                            ipDialog = false
+                            transferBusy = true
+                            val files = selectedUris.toList()
+                            scope.launch {
+                                val result = withContext(Dispatchers.IO) {
+                                    try {
+                                        Socket(target, 8988).use { socket -> sendFiles(context, socket, files) }
+                                        "ارسال فایل‌ها با موفقیت انجام شد."
+                                    } catch (e: Exception) {
+                                        "ارسال ناموفق بود: " + (e.message ?: "خطای اتصال") + ". مطمئن شو گوشی گیرنده در حالت دریافت است و هر دو دستگاه روی یک شبکه‌اند."
+                                    }
+                                }
+                                transferBusy = false
+                                if (result.startsWith("ارسال فایل‌ها")) selectedUris = emptyList()
+                                notice = result
+                            }
+                        }
+                    }) { Text("شروع ارسال") }
+                },
+                dismissButton = { TextButton(onClick = { ipDialog = false }) { Text("لغو") } }
+            )
         }
         notice?.let { message ->
             AlertDialog(
@@ -201,5 +249,70 @@ private fun InfoScreen(title: String, description: String, modifier: Modifier = 
     Column(modifier.fillMaxSize().padding(24.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
         Text(title, color = Color.White, fontSize = 23.sp, fontWeight = FontWeight.Bold)
         Text(description, color = Muted, fontSize = 14.sp)
+    }
+}
+
+
+private fun localIpv4Address(): String {
+    return try {
+        NetworkInterface.getNetworkInterfaces().toList()
+            .flatMap { it.inetAddresses.toList() }
+            .firstOrNull { !it.isLoopbackAddress && it is java.net.Inet4Address }
+            ?.hostAddress ?: "IP پیدا نشد"
+    } catch (_: Exception) { "IP پیدا نشد" }
+}
+
+private fun displayName(context: Context, uri: Uri): String {
+    var name = "file"
+    context.contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use { cursor ->
+        if (cursor.moveToFirst()) name = cursor.getString(0) ?: name
+    }
+    return name.replace("/", "_").replace("\\", "_")
+}
+
+private fun sendFiles(context: Context, socket: Socket, uris: List<Uri>) {
+    val output = DataOutputStream(BufferedOutputStream(socket.getOutputStream()))
+    output.writeInt(uris.size)
+    uris.forEach { uri ->
+        val name = displayName(context, uri)
+        val size = context.contentResolver.openAssetFileDescriptor(uri, "r")?.use { it.length } ?: -1L
+        require(size >= 0) { "اندازه فایل قابل خواندن نیست: " + name }
+        output.writeUTF(name)
+        output.writeLong(size)
+        context.contentResolver.openInputStream(uri)?.use { input ->
+            val buffer = ByteArray(64 * 1024)
+            var remaining = size
+            while (remaining > 0) {
+                val n = input.read(buffer, 0, minOf(buffer.size.toLong(), remaining).toInt())
+                if (n < 0) throw java.io.EOFException("خواندن فایل ناقص بود")
+                output.write(buffer, 0, n)
+                remaining -= n
+            }
+        } ?: throw IllegalStateException("خواندن فایل ممکن نیست: " + name)
+        output.flush()
+    }
+}
+
+private fun receiveFiles(context: Context, socket: Socket) {
+    val input = DataInputStream(BufferedInputStream(socket.getInputStream()))
+    val folder = java.io.File(context.getExternalFilesDir(null), "ShareX").apply { mkdirs() }
+    val count = input.readInt()
+    require(count in 1..500) { "تعداد فایل نامعتبر است" }
+    repeat(count) { index ->
+        val name = input.readUTF().substringAfterLast('/').substringAfterLast('\\')
+        val size = input.readLong()
+        require(size in 0..(2L * 1024 * 1024 * 1024)) { "اندازه فایل نامعتبر است" }
+        val safeName = name.ifBlank { "received_" + (index + 1) }
+        val file = java.io.File(folder, safeName)
+        BufferedOutputStream(file.outputStream()).use { output ->
+            val buffer = ByteArray(64 * 1024)
+            var remaining = size
+            while (remaining > 0) {
+                val n = input.read(buffer, 0, minOf(buffer.size.toLong(), remaining).toInt())
+                if (n < 0) throw java.io.EOFException("انتقال ناقص بود")
+                output.write(buffer, 0, n)
+                remaining -= n
+            }
+        }
     }
 }
