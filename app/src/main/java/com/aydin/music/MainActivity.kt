@@ -111,7 +111,7 @@ private fun AydinApp() {
             Spacer(Modifier.height(28.dp))
             when (selected) {
                 0 -> HomeScreen()
-                1 -> PlaceholderScreen("کتابخانه موسیقی", "در مرحله بعد، آهنگ‌های حافظه گوشی اینجا نمایش داده می‌شوند.")
+                1 -> LibraryScreen()
                 2 -> PlaceholderScreen("علاقه‌مندی‌ها", "آهنگ‌های محبوب شما در این بخش قرار می‌گیرند.")
                 3 -> PlaceholderScreen("افکت‌های صوتی", "3D Speakers، 3D Surround و Treble Boost در این بخش پیاده‌سازی می‌شوند.")
                 else -> PlaceholderScreen("تنظیمات", "زبان، ظاهر و تنظیمات پخش Aydin")
