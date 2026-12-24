@@ -1,5 +1,6 @@
 package com.aydin.music
 
+import android.content.ComponentName
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
@@ -18,9 +19,12 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.core.content.ContextCompat
 import androidx.media3.common.MediaItem
+import androidx.media3.common.MediaMetadata
 import androidx.media3.common.Player
-import androidx.media3.exoplayer.ExoPlayer
+import androidx.media3.session.MediaController
+import androidx.media3.session.SessionToken
 
 private val Navy = Color(0xFF081321)
 private val Blue = Color(0xFF168BDE)
@@ -30,38 +34,93 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         setContent {
-            val player = remember { ExoPlayer.Builder(this@MainActivity).build() }
+            val controllerFuture = remember {
+                val token = SessionToken(
+                    this@MainActivity,
+                    ComponentName(this@MainActivity, MusicPlaybackService::class.java)
+                )
+                MediaController.Builder(this@MainActivity, token).buildAsync()
+            }
+            var controller by remember { mutableStateOf<MediaController?>(null) }
             var selectedTrack by remember { mutableStateOf<AydinTrack?>(null) }
             var isPlaying by remember { mutableStateOf(false) }
-            DisposableEffect(player) {
-                val listener = object : Player.Listener {
-                    override fun onIsPlayingChanged(playing: Boolean) { isPlaying = playing }
-                }
-                player.addListener(listener)
-                onDispose {
-                    player.removeListener(listener)
-                    player.release()
+
+            DisposableEffect(controllerFuture) {
+                controllerFuture.addListener(
+                    { controller = runCatching { controllerFuture.get() }.getOrNull() },
+                    ContextCompat.getMainExecutor(this@MainActivity)
+                )
+                onDispose { MediaController.releaseFuture(controllerFuture) }
+            }
+
+            DisposableEffect(controller) {
+                val activeController = controller
+                if (activeController == null) {
+                    onDispose { }
+                } else {
+                    isPlaying = activeController.isPlaying
+                    val listener = object : Player.Listener {
+                        override fun onIsPlayingChanged(playing: Boolean) {
+                            isPlaying = playing
+                        }
+
+                        override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
+                            val title = mediaItem?.mediaMetadata?.title?.toString()
+                            val artist = mediaItem?.mediaMetadata?.artist?.toString()
+                            if (title != null) {
+                                selectedTrack = selectedTrack?.copy(
+                                    title = title,
+                                    artist = artist ?: selectedTrack?.artist.orEmpty()
+                                )
+                            }
+                        }
+                    }
+                    activeController.addListener(listener)
+                    onDispose { activeController.removeListener(listener) }
                 }
             }
+
             MaterialTheme(colorScheme = darkColorScheme(
                 primary = Blue, background = Navy, surface = Panel,
                 onPrimary = Color.White, onBackground = Color.White, onSurface = Color.White
             )) {
-                AydinApp(
-                    player = player,
-                    selectedTrack = selectedTrack,
-                    isPlaying = isPlaying,
-                    onTrackSelected = { track, queue ->
-                        val index = queue.indexOfFirst { it.id == track.id }.coerceAtLeast(0)
-                        player.setMediaItems(queue.map { MediaItem.fromUri(it.uri) }, index, 0L)
-                        player.prepare()
-                        player.play()
-                        selectedTrack = track
-                    },
-                    onTogglePlay = {
-                        if (player.isPlaying) player.pause() else if (player.mediaItemCount > 0) player.play()
+                val activeController = controller
+                if (activeController == null) {
+                    Box(
+                        Modifier.fillMaxSize().background(Navy),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        CircularProgressIndicator(color = Blue)
                     }
-                )
+                } else {
+                    AydinApp(
+                        player = activeController,
+                        selectedTrack = selectedTrack,
+                        isPlaying = isPlaying,
+                        onTrackSelected = { track, queue ->
+                            val index = queue.indexOfFirst { it.id == track.id }.coerceAtLeast(0)
+                            val mediaItems = queue.map { item ->
+                                MediaItem.Builder()
+                                    .setUri(item.uri)
+                                    .setMediaMetadata(
+                                        MediaMetadata.Builder()
+                                            .setTitle(item.title)
+                                            .setArtist(item.artist)
+                                            .build()
+                                    )
+                                    .build()
+                            }
+                            activeController.setMediaItems(mediaItems, index, 0L)
+                            activeController.prepare()
+                            activeController.play()
+                            selectedTrack = track
+                        },
+                        onTogglePlay = {
+                            if (activeController.isPlaying) activeController.pause()
+                            else if (activeController.mediaItemCount > 0) activeController.play()
+                        }
+                    )
+                }
             }
         }
     }
@@ -69,7 +128,7 @@ class MainActivity : ComponentActivity() {
 
 @Composable
 private fun AydinApp(
-    player: ExoPlayer,
+    player: Player,
     selectedTrack: AydinTrack?,
     isPlaying: Boolean,
     onTrackSelected: (AydinTrack, List<AydinTrack>) -> Unit,
@@ -111,7 +170,7 @@ private fun AydinApp(
 }
 
 @Composable
-private fun HomeScreen(track: AydinTrack?, isPlaying: Boolean, player: ExoPlayer, onTogglePlay: () -> Unit) {
+private fun HomeScreen(track: AydinTrack?, isPlaying: Boolean, player: Player, onTogglePlay: () -> Unit) {
     Column(Modifier.fillMaxSize(), horizontalAlignment = Alignment.CenterHorizontally) {
         Text("موسیقی خودت را زندگی کن", color = Color(0xFFB8D7F3), fontSize = 15.sp)
         Spacer(Modifier.height(20.dp))
