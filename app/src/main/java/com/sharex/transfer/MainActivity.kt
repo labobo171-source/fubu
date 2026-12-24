@@ -1,9 +1,14 @@
 package com.sharex.transfer
 
+import android.content.Intent
+import android.net.Uri
 import android.os.Bundle
 import androidx.activity.ComponentActivity
+import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.shape.CircleShape
@@ -35,42 +40,73 @@ class MainActivity : ComponentActivity() {
 
 @Composable
 private fun ShareXApp() {
-    var tab by remember { mutableStateOf(0) }
-    MaterialTheme(
-        colorScheme = darkColorScheme(
-            primary = Cyan, secondary = Violet, background = Ink,
-            surface = Panel, onBackground = Color.White, onSurface = Color.White
-        )
-    ) {
+    var tab by remember { mutableIntStateOf(0) }
+    var selectedUris by remember { mutableStateOf<List<Uri>>(emptyList()) }
+    var notice by remember { mutableStateOf<String?>(null) }
+    val picker = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.OpenMultipleDocuments()
+    ) { uris ->
+        selectedUris = uris
+        notice = if (uris.isEmpty()) "فایلی انتخاب نشد." else "${uris.size} فایل برای ارسال انتخاب شد. برای انتقال، ابتدا باید دستگاه مقصد متصل شود."
+    }
+
+    MaterialTheme(colorScheme = darkColorScheme(
+        primary = Cyan, secondary = Violet, background = Ink,
+        surface = Panel, onBackground = Color.White, onSurface = Color.White
+    )) {
         Scaffold(
             containerColor = Ink,
             bottomBar = {
                 NavigationBar(containerColor = Panel, contentColor = Color.White) {
-                    NavigationBarItem(selected = tab == 0, onClick = { tab = 0 },
-                        icon = { Icon(Icons.Default.Home, null) }, label = { Text("خانه") })
-                    NavigationBarItem(selected = tab == 1, onClick = { tab = 1 },
-                        icon = { Icon(Icons.Default.Folder, null) }, label = { Text("فایل‌ها") })
-                    NavigationBarItem(selected = tab == 2, onClick = { tab = 2 },
-                        icon = { Icon(Icons.Default.History, null) }, label = { Text("انتقال‌ها") })
-                    NavigationBarItem(selected = tab == 3, onClick = { tab = 3 },
-                        icon = { Icon(Icons.Default.Settings, null) }, label = { Text("تنظیمات") })
+                    NavigationBarItem(selected = tab == 0, onClick = { tab = 0 }, icon = { Icon(Icons.Default.Home, null) }, label = { Text("خانه") })
+                    NavigationBarItem(selected = tab == 1, onClick = { tab = 1 }, icon = { Icon(Icons.Default.Folder, null) }, label = { Text("فایل‌ها") })
+                    NavigationBarItem(selected = tab == 2, onClick = { tab = 2 }, icon = { Icon(Icons.Default.History, null) }, label = { Text("انتقال‌ها") })
+                    NavigationBarItem(selected = tab == 3, onClick = { tab = 3 }, icon = { Icon(Icons.Default.Settings, null) }, label = { Text("تنظیمات") })
                 }
             }
         ) { padding ->
             when (tab) {
-                0 -> HomeScreen(Modifier.padding(padding))
-                1 -> InfoScreen("مدیریت فایل‌ها", "در این بخش عکس‌ها، ویدئوها، موسیقی، اسناد و فایل‌های APK دسته‌بندی می‌شوند.", Modifier.padding(padding))
-                2 -> InfoScreen("تاریخچه انتقال", "سوابق ارسال و دریافت فایل‌ها در این صفحه نمایش داده می‌شود.", Modifier.padding(padding))
-                else -> InfoScreen("تنظیمات ShareX", "زبان، نام دستگاه، امنیت اتصال و تنظیمات انتقال.", Modifier.padding(padding))
+                0 -> HomeScreen(
+                    modifier = Modifier.padding(padding),
+                    selectedCount = selectedUris.size,
+                    onSend = { picker.launch(arrayOf("*/*")) },
+                    onReceive = { notice = "حالت دریافت انتخاب شد. موتور اتصال مستقیم و دریافت فایل هنوز در حال پیاده‌سازی است؛ در این نسخه دریافت واقعی انجام نمی‌شود." },
+                    onScan = { notice = "اسکن QR در نسخه بعدی پس از اضافه شدن اتصال دستگاه‌ها فعال می‌شود." },
+                    onCategory = { mime -> picker.launch(arrayOf(mime)) },
+                    onOpenFiles = { tab = 1 }
+                )
+                1 -> InfoScreen("مدیریت فایل‌ها", "برای انتخاب فایل جهت ارسال، از دکمه ارسال در صفحه خانه استفاده کن.", Modifier.padding(padding))
+                2 -> InfoScreen("تاریخچه انتقال", "پس از پیاده‌سازی موتور انتقال، سوابق ارسال و دریافت اینجا نمایش داده می‌شود.", Modifier.padding(padding))
+                else -> InfoScreen("تنظیمات ShareX", "زبان، نام دستگاه، امنیت اتصال و تنظیمات انتقال در این بخش قرار می‌گیرند.", Modifier.padding(padding))
             }
+        }
+        notice?.let { message ->
+            AlertDialog(
+                onDismissRequest = { notice = null },
+                confirmButton = { TextButton(onClick = { notice = null }) { Text("متوجه شدم") } },
+                title = { Text("ShareX") },
+                text = { Text(message) },
+                containerColor = Panel,
+                titleContentColor = Color.White,
+                textContentColor = Muted
+            )
         }
     }
 }
 
 @Composable
-private fun HomeScreen(modifier: Modifier = Modifier) {
+private fun HomeScreen(
+    modifier: Modifier = Modifier,
+    selectedCount: Int,
+    onSend: () -> Unit,
+    onReceive: () -> Unit,
+    onScan: () -> Unit,
+    onCategory: (String) -> Unit,
+    onOpenFiles: () -> Unit
+) {
     Column(
-        modifier.fillMaxSize().background(Brush.verticalGradient(listOf(Color(0xFF151D38), Ink)))
+        modifier.fillMaxSize()
+            .background(Brush.verticalGradient(listOf(Color(0xFF151D38), Ink)))
             .padding(horizontal = 20.dp).padding(top = 28.dp),
         verticalArrangement = Arrangement.spacedBy(20.dp)
     ) {
@@ -83,7 +119,9 @@ private fun HomeScreen(modifier: Modifier = Modifier) {
                 Text("ShareX", fontSize = 25.sp, fontWeight = FontWeight.ExtraBold, color = Color.White)
                 Text("انتقال سریع، ساده و آفلاین", color = Muted, fontSize = 12.sp)
             }
-            Icon(Icons.Default.QrCodeScanner, "اسکن QR", tint = Cyan, modifier = Modifier.size(27.dp))
+            IconButton(onClick = onScan) {
+                Icon(Icons.Default.QrCodeScanner, "اسکن QR", tint = Cyan, modifier = Modifier.size(27.dp))
+            }
         }
 
         Card(colors = CardDefaults.cardColors(containerColor = Panel), shape = RoundedCornerShape(26.dp)) {
@@ -98,32 +136,43 @@ private fun HomeScreen(modifier: Modifier = Modifier) {
                 Text("اتصال مستقیم بین دستگاه‌ها", color = Muted, fontSize = 12.sp)
                 Spacer(Modifier.height(18.dp))
                 Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                    Button(onClick = {}, modifier = Modifier.weight(1f).height(52.dp), colors = ButtonDefaults.buttonColors(containerColor = Violet), shape = RoundedCornerShape(16.dp)) {
-                        Icon(Icons.Default.Send, null); Spacer(Modifier.width(7.dp)); Text("ارسال")
+                    Button(onClick = onSend, modifier = Modifier.weight(1f).height(52.dp), colors = ButtonDefaults.buttonColors(containerColor = Violet), shape = RoundedCornerShape(16.dp)) {
+                        Icon(Icons.Default.Send, null); Spacer(Modifier.width(7.dp)); Text("انتخاب برای ارسال")
                     }
-                    OutlinedButton(onClick = {}, modifier = Modifier.weight(1f).height(52.dp), border = androidx.compose.foundation.BorderStroke(1.dp, Cyan), shape = RoundedCornerShape(16.dp)) {
+                    OutlinedButton(onClick = onReceive, modifier = Modifier.weight(1f).height(52.dp), border = androidx.compose.foundation.BorderStroke(1.dp, Cyan), shape = RoundedCornerShape(16.dp)) {
                         Icon(Icons.Default.CallReceived, null, tint = Cyan); Spacer(Modifier.width(7.dp)); Text("دریافت", color = Cyan)
                     }
+                }
+                if (selectedCount > 0) {
+                    Spacer(Modifier.height(10.dp))
+                    Text("$selectedCount فایل انتخاب شده", color = Cyan, fontWeight = FontWeight.Bold)
                 }
             }
         }
 
-        Text("دسته‌بندی فایل‌ها", color = Color.White, fontWeight = FontWeight.Bold, fontSize = 17.sp)
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text("دسته‌بندی فایل‌ها", color = Color.White, fontWeight = FontWeight.Bold, fontSize = 17.sp, modifier = Modifier.weight(1f))
+            TextButton(onClick = onOpenFiles) { Text("همه فایل‌ها", color = Cyan) }
+        }
         val items = listOf(
-            Triple("عکس‌ها", Icons.Default.Photo, "تصاویر"),
-            Triple("ویدئوها", Icons.Default.VideoLibrary, "فیلم‌ها"),
-            Triple("موسیقی", Icons.Default.MusicNote, "صدا"),
-            Triple("اسناد", Icons.Default.Description, "PDF و فایل‌ها"),
-            Triple("برنامه‌ها", Icons.Default.Android, "APK")
+            Triple("عکس‌ها", Icons.Default.Photo, "image/*"),
+            Triple("ویدئوها", Icons.Default.VideoLibrary, "video/*"),
+            Triple("موسیقی", Icons.Default.MusicNote, "audio/*"),
+            Triple("اسناد", Icons.Default.Description, "application/pdf"),
+            Triple("همه فایل‌ها", Icons.Default.FolderOpen, "*/*")
         )
         LazyRow(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
             items(items.size) { i ->
-                Card(colors = CardDefaults.cardColors(containerColor = Panel), shape = RoundedCornerShape(18.dp)) {
+                Card(
+                    modifier = Modifier.clickable { onCategory(items[i].third) },
+                    colors = CardDefaults.cardColors(containerColor = Panel),
+                    shape = RoundedCornerShape(18.dp)
+                ) {
                     Column(Modifier.width(92.dp).padding(vertical = 17.dp), horizontalAlignment = Alignment.CenterHorizontally) {
                         Icon(items[i].second, null, tint = Cyan, modifier = Modifier.size(28.dp))
                         Spacer(Modifier.height(8.dp))
                         Text(items[i].first, color = Color.White, fontWeight = FontWeight.SemiBold, fontSize = 12.sp)
-                        Text(items[i].third, color = Muted, fontSize = 10.sp)
+                        Text("انتخاب فایل", color = Muted, fontSize = 10.sp)
                     }
                 }
             }
